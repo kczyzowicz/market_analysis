@@ -9,6 +9,9 @@ from src.downloaders.fetch_data import fetch_daily_data
 from src.processing.json_to_parquet import process_json_to_parquet
 from src.ui.components import synced_slider
 
+SOURCE_MARKET = "Dane rynkowe (API / cache)"
+SOURCE_FGN = "Syntetyczny fGn (benchmark)"
+
 
 @dataclass
 class AppContext:
@@ -29,55 +32,86 @@ def load_market_data(symbol: str, force_download: bool = False) -> pd.DataFrame:
     return pd.read_parquet(parquet_path)
 
 
-def render_sidebar() -> AppContext:
-    st.sidebar.header("1. Źródło danych")
-    source_mode = st.sidebar.radio(
-        "Wybierz typ danych",
-        ["Dane rynkowe (API / Cache)", "Syntetyczny fGn (Benchmark)"],
+def _render_market_source() -> tuple[pd.Series, pd.Series, str]:
+    col_t, col_b = st.sidebar.columns([3, 2], vertical_alignment="bottom")
+    symbol = col_t.text_input("Ticker", value="IBM", help="Np. IBM, AAPL, MSFT").strip().upper()
+    force_dl = col_b.button(
+        "Pobierz",
+        icon=":material/cloud_download:",
+        help="Pobierz świeże dane z API Alpha Vantage i nadpisz cache",
+        width="stretch",
     )
 
-    if source_mode == "Dane rynkowe (API / Cache)":
-        symbol = st.sidebar.text_input("Ticker (np. IBM, AAPL, MSFT)", value="IBM").strip().upper()
-        force_dl = st.sidebar.button("Pobierz świeże dane z API")
+    if not symbol:
+        st.sidebar.warning("Podaj ticker instrumentu.")
+        st.info("Wpisz ticker w panelu bocznym, aby wczytać dane.")
+        st.stop()
 
-        try:
+    try:
+        with st.spinner(f"Wczytywanie danych {symbol}…"):
             df = load_market_data(symbol, force_download=force_dl)
-            instrument_name = symbol
-        except Exception as e:
-            st.error(f"Błąd pobierania/wczytywania danych: {e}")
-            st.stop()
+    except Exception as e:
+        st.sidebar.error("Nie udało się wczytać danych.")
+        st.error(f"Błąd pobierania/wczytywania danych dla **{symbol}**: {e}")
+        st.stop()
 
-        min_date, max_date = df.index.min().date(), df.index.max().date()
-        date_range = st.sidebar.date_input(
-            "Zakres dat",
-            value=(min_date, max_date),
-            min_value=min_date,
-            max_value=max_date,
-        )
-        if len(date_range) == 2:
-            df = df.loc[str(date_range[0]) : str(date_range[1])]
+    min_date, max_date = df.index.min().date(), df.index.max().date()
+    date_range = st.sidebar.date_input(
+        "Zakres dat",
+        value=(min_date, max_date),
+        min_value=min_date,
+        max_value=max_date,
+    )
+    if len(date_range) == 2:
+        df = df.loc[str(date_range[0]) : str(date_range[1])]
 
-        series = df["log_return"].dropna()
-        price_series = df["close"]
+    return df["log_return"].dropna(), df["close"], symbol
+
+
+def _render_fgn_source() -> tuple[pd.Series, pd.Series, str]:
+    box = st.sidebar.container(border=True)
+    n_samples = synced_slider("Liczba próbek (N)", 512, 8192, 2048, step=256, key="n_samples", container=box)
+    hurst_true = synced_slider("Teoretyczny Hurst (H)", 0.1, 0.9, 0.7, step=0.05, key="hurst_true", container=box)
+    seed = box.number_input("Seed", value=42, step=1)
+
+    fgn = generate_fgn(n=int(n_samples), hurst=float(hurst_true), seed=int(seed))
+    dates = pd.date_range("2020-01-01", periods=int(n_samples), freq="D")
+    series = pd.Series(fgn, index=dates, name="log_return")
+    price_series = pd.Series(np.cumsum(fgn), index=dates, name="close")
+    return series, price_series, f"fGn_H{hurst_true}"
+
+
+def render_sidebar() -> AppContext:
+    st.sidebar.header("Źródło danych", divider="gray")
+    source_mode = st.sidebar.radio(
+        "Typ danych",
+        [SOURCE_MARKET, SOURCE_FGN],
+        label_visibility="collapsed",
+    )
+
+    if source_mode == SOURCE_MARKET:
+        series, price_series, instrument_name = _render_market_source()
     else:
-        n_samples = synced_slider("Liczba próbek (N)", 512, 8192, 2048, step=256, key="n_samples")
-        hurst_true = synced_slider("Teoretyczny Hurst (H)", 0.1, 0.9, 0.7, step=0.05, key="hurst_true")
-        seed = st.sidebar.number_input("Seed", value=42, step=1)
-
-        fgn = generate_fgn(n=int(n_samples), hurst=float(hurst_true), seed=int(seed))
-        dates = pd.date_range("2020-01-01", periods=int(n_samples), freq="D")
-        series = pd.Series(fgn, index=dates, name="log_return")
-        price_series = pd.Series(np.cumsum(fgn), index=dates, name="close")
-        instrument_name = f"fGn_H{hurst_true}"
+        series, price_series, instrument_name = _render_fgn_source()
 
     st.sidebar.caption(f"Załadowano próbek: **{len(series)}**")
 
-    st.sidebar.header("2. Parametry MF-DFA")
-    deg = int(synced_slider("Stopień wielomianu (deg)", 1, 5, 1, step=1, key="deg"))
-    q_min = float(synced_slider("Minimalne q", -10.0, -0.5, -5.0, step=0.5, key="q_min"))
-    q_max = float(synced_slider("Maksymalne q", 0.5, 10.0, 5.0, step=0.5, key="q_max"))
-    q_steps = int(synced_slider("Liczba punktów q", 5, 41, 21, step=2, key="q_steps"))
-    num_scales = int(synced_slider("Liczba skal s", 15, 100, 40, step=1, key="num_scales"))
+    st.sidebar.header("Parametry MF-DFA", divider="gray")
+    with st.sidebar.expander("Detrending i skale", expanded=True, icon=":material/tune:"):
+        deg = int(synced_slider(
+            "Stopień wielomianu (deg)", 1, 5, 1, step=1, key="deg", container=st,
+            help="Stopień wielomianu usuwanego w każdym segmencie (DFA-deg)",
+        ))
+        num_scales = int(synced_slider(
+            "Liczba skal s", 15, 100, 40, step=1, key="num_scales", container=st,
+            help="Liczba skal rozłożonych logarytmicznie",
+        ))
+
+    with st.sidebar.expander("Rzędy q", expanded=True, icon=":material/functions:"):
+        q_min = float(synced_slider("Minimalne q", -10.0, -0.5, -5.0, step=0.5, key="q_min", container=st))
+        q_max = float(synced_slider("Maksymalne q", 0.5, 10.0, 5.0, step=0.5, key="q_max", container=st))
+        q_steps = int(synced_slider("Liczba punktów q", 5, 41, 21, step=2, key="q_steps", container=st))
+        st.caption(f"Siatka q: {q_steps} punktów od {q_min:g} do {q_max:g}")
 
     return AppContext(
         series=series,

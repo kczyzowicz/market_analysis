@@ -5,10 +5,26 @@ from src.ui.tab_mfdfa import render_mfdfa_tab
 from src.ui.tab_rolling import render_rolling_tab
 from src.ui.tab_shuffling import render_shuffling_tab
 
-st.set_page_config(page_title="Analiza MF-DFA", layout="wide")
-st.title("Analiza Multifraktalna (MF-DFA) Danych Rynkowych")
+st.set_page_config(
+    page_title="Analiza MF-DFA",
+    page_icon=":material/insights:",
+    layout="wide",
+    initial_sidebar_state="expanded",
+)
+st.title("Analiza multifraktalna (MF-DFA) danych rynkowych")
 
 ctx = render_sidebar()
+
+if len(ctx.series) > 0:
+    start, end = ctx.series.index.min(), ctx.series.index.max()
+    st.caption(
+        f"Instrument: **{ctx.instrument_name}** · próbek: **{len(ctx.series)}** · "
+        f"zakres: **{start:%Y-%m-%d} – {end:%Y-%m-%d}** · deg = **{ctx.deg}** · "
+        f"skal: **{ctx.num_scales}** · q ∈ [{ctx.q_values.min():g}, {ctx.q_values.max():g}]"
+    )
+else:
+    st.error("Brak danych w wybranym zakresie. Zmień zakres dat w panelu bocznym.")
+    st.stop()
 
 tab1, tab2, tab3 = st.tabs([
     "Pełne MF-DFA",
