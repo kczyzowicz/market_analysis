@@ -1,0 +1,14 @@
+name: Bug
+description: Coś działa źle
+labels: ["typ: bug"]
+body:
+  - type: textarea
+    id: opis
+    attributes: {label: Co się dzieje?}
+    validations: {required: true}
+  - type: textarea
+    id: kroki
+    attributes: {label: Jak to powtórzyć?, description: "Dane, parametry (q, skale, okno), gałąź / commit."}
+  - type: textarea
+    id: oczekiwane
+    attributes: {label: Co powinno się dziać?}
