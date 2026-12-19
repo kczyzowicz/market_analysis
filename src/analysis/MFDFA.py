@@ -18,6 +18,21 @@ class MFDFAResult:
     f_alpha: np.ndarray         # Spektrum multifraktalne f(alpha)
     delta_alpha: float          # Szerokość spektrum
     asymmetry: float            # Asymetria spektrum A_alpha w zakresie [-1, 1]
+    # Zakres skal użyty w regresji log-log (domyślnie wszystkie policzone skale)
+    fit_s_min: float = float("nan")
+    fit_s_max: float = float("nan")
+
+    @property
+    def fit_mask(self) -> np.ndarray:
+        """Maska skal, które weszły do dopasowania h(q)."""
+        lo = self.fit_s_min if np.isfinite(self.fit_s_min) else -np.inf
+        hi = self.fit_s_max if np.isfinite(self.fit_s_max) else np.inf
+        return (self.scales >= lo) & (self.scales <= hi)
+
+
+def make_scales(s_min: int, s_max: int, num_scales: int) -> np.ndarray:
+    """Skale rozłożone logarytmicznie od s_min do s_max (unikalne liczby całkowite)."""
+    return np.unique(np.logspace(np.log10(s_min), np.log10(s_max), num=num_scales).astype(int))
 
 
 def run_mfdfa(
@@ -27,9 +42,15 @@ def run_mfdfa(
     num_scales: int = 50,
     s_min: int | None = None,
     s_max: int | None = None,
+    fit_s_min: int | None = None,
+    fit_s_max: int | None = None,
 ) -> MFDFAResult:
     """
     Przeprowadza pełną analizę MF-DFA dla jednowymiarowego szeregu czasowego.
+
+    ``s_min``/``s_max`` określają zakres skal, dla których liczone jest F_q(s).
+    ``fit_s_min``/``fit_s_max`` zawężają zakres skal użyty w regresji log-log
+    (h(q) i dalsze wielkości); domyślnie dopasowanie obejmuje wszystkie skale.
     """
     data = np.asarray(data, dtype=np.float64)
     data = data[np.isfinite(data)]
@@ -49,9 +70,7 @@ def run_mfdfa(
     if min_scale >= max_scale:
         raise ValueError(f"Nieprawidłowy zakres skal: s_min={min_scale}, s_max={max_scale} dla N={N}")
 
-    scales = np.unique(
-        np.logspace(np.log10(min_scale), np.log10(max_scale), num=num_scales).astype(int)
-    )
+    scales = make_scales(min_scale, max_scale, num_scales)
 
     # Krok 3 i 4: Detrending (QR) i funkcja fluktuacji F_q(s)
     fluctuations = np.zeros((len(q_arr), len(scales)), dtype=np.float64)
@@ -93,16 +112,26 @@ def run_mfdfa(
         if np.any(zero_q_mask):
             fluctuations[zero_q_mask, idx] = np.exp(0.5 * np.mean(np.log(valid_var)))
 
-    # Krok 5: Wyznaczenie h(q) oraz R^2 z regresji log-log
+    # Krok 5: Wyznaczenie h(q) oraz R^2 z regresji log-log (tylko skale z zakresu dopasowania)
     log_s = np.log10(scales)
+    fit_lo = float(scales[0]) if fit_s_min is None else float(fit_s_min)
+    fit_hi = float(scales[-1]) if fit_s_max is None else float(fit_s_max)
+    if fit_lo >= fit_hi:
+        raise ValueError(f"Nieprawidłowy zakres dopasowania: od {fit_lo:g} do {fit_hi:g}")
+    in_fit = (scales >= fit_lo) & (scales <= fit_hi)
+    if np.sum(in_fit) < 3:
+        raise ValueError(
+            f"Za mało skal w zakresie dopasowania [{fit_lo:g}, {fit_hi:g}] "
+            f"({int(np.sum(in_fit))}, potrzeba co najmniej 3). Poszerz zakres lub zwiększ liczbę skal."
+        )
     hq = np.zeros(len(q_arr))
     hq_err = np.zeros(len(q_arr))
     r2 = np.zeros(len(q_arr))
     intercepts = np.zeros(len(q_arr))
 
     for i in range(len(q_arr)):
-        valid = np.isfinite(fluctuations[i]) & (fluctuations[i] > 0)
-        if np.sum(valid) < 2:
+        valid = in_fit & np.isfinite(fluctuations[i]) & (fluctuations[i] > 0)
+        if np.sum(valid) < 3:
             hq[i], hq_err[i], r2[i], intercepts[i] = np.nan, np.nan, np.nan, np.nan
             continue
 
@@ -159,6 +188,8 @@ def run_mfdfa(
         f_alpha=f_alpha,
         delta_alpha=delta_alpha,
         asymmetry=float(asymmetry),
+        fit_s_min=fit_lo,
+        fit_s_max=fit_hi,
     )
 
 
@@ -174,9 +205,12 @@ def run_rolling_mfdfa(
     q_values: np.ndarray | list[float] = (2.0,),
     num_scales: int = 30,
     progress_callback: Callable[[float], None] | None = None,
+    s_min: int | None = None,
+    s_max: int | None = None,
 ) -> pd.DataFrame:
     """
     Wykonuje analizę (MF-)DFA w oknie przesuwnym.
+    ``s_min``/``s_max``: zakres skal w każdym oknie (domyślnie jak w ``run_mfdfa``).
     Zwraca DataFrame z kolumnami 'hurst' (h(2)) oraz 'delta_alpha' (jeśli len(q) > 1).
     """
     clean_series = data_series.dropna()
@@ -201,7 +235,9 @@ def run_rolling_mfdfa(
         end_date = index[i + window_size - 1]
 
         try:
-            res = run_mfdfa(window_data, q_values=q_arr, deg=deg, num_scales=num_scales)
+            res = run_mfdfa(
+                window_data, q_values=q_arr, deg=deg, num_scales=num_scales, s_min=s_min, s_max=s_max
+            )
             row = {"date": end_date, "hurst": float(res.hq[idx_q2])}
             if len(q_arr) > 1:
                 row["delta_alpha"] = res.delta_alpha

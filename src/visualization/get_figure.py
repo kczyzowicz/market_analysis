@@ -4,6 +4,8 @@ from matplotlib.figure import Figure
 import numpy as np
 import pandas as pd
 from src.analysis.MFDFA import MFDFAResult, ShufflingTestResult
+from src.visualization.compose import LayoutOptions, compose_figure
+from src.visualization.panel_registry import MFDFAPanelData, get_panels
 
 
 
@@ -117,50 +119,13 @@ def plot_alpha_histogram(
 
 
 def plot_mfdfa_summary(result: MFDFAResult, instrument: str) -> Figure:
-    """Generuje 4-panelowy wykres diagnostyczny dla pełnej analizy MF-DFA."""
-    plt.style.use("seaborn-v0_8-whitegrid")
-    fig, axes = plt.subplots(2, 2, figsize=(13, 9))
-    fig.suptitle(f"Analiza MF-DFA: {instrument} ($\\Delta\\alpha = {result.delta_alpha:.3f}$)", fontsize=14, fontweight="bold")
-
-    # 1. F_q(s) vs s (wybrane rzędy q)
-    ax = axes[0, 0]
-    step_q = max(1, len(result.q_values) // 5)
-    for i in range(0, len(result.q_values), step_q):
-        q = result.q_values[i]
-        ax.loglog(result.scales, result.fluctuations[i], "o-", markersize=3, label=f"q={q:.1f}")
-    ax.set_title("Funkcje fluktuacji $F_q(s)$")
-    ax.set_xlabel("Skala $s$ (log)")
-    ax.set_ylabel("$F_q(s)$ (log)")
-    ax.legend(fontsize=8)
-
-    # 2. h(q) vs q
-    ax = axes[0, 1]
-    ax.errorbar(result.q_values, result.hq, yerr=result.hq_err, fmt="o-", color="#2980b9", capsize=3)
-    ax.axhline(0.5, color="#e74c3c", linestyle="--", alpha=0.7)
-    ax.set_title("Uogólniony wykładnik Hursta $h(q)$")
-    ax.set_xlabel("$q$")
-    ax.set_ylabel("$h(q)$")
-
-    # 3. tau(q) vs q
-    ax = axes[1, 0]
-    ax.plot(result.q_values, result.tau, "o-", color="#27ae60")
-    ax.set_title(r"Wykładnik masowy $\tau(q)$")
-    ax.set_xlabel("$q$")
-    ax.set_ylabel(r"$\tau(q)$")
-
-    # 4. Spektrum multifraktalne f(alpha)
-    ax = axes[1, 1]
-    ax.plot(result.alpha, result.f_alpha, "o-", color="#8e44ad")
-    ax.set_title(r"Spektrum multifraktalne $f(\alpha)$")
-    ax.set_xlabel(r"$\alpha$")
-    ax.set_ylabel(r"$f(\alpha)$")
-
-    fig.tight_layout()
-    return fig
-
-
-
-
+    """Generuje 4-panelowy wykres diagnostyczny dla pełnej analizy MF-DFA (układ 2×2)."""
+    panels = [p for p in get_panels("mfdfa") if p.default]
+    layout = LayoutOptions(
+        ncols=2, width_cm=33.0, aspect=0.68, font_size=11, panel_labels=False,
+        suptitle=f"Analiza MF-DFA: {instrument} ($\\Delta\\alpha = {result.delta_alpha:.3f}$)",
+    )
+    return compose_figure(panels, MFDFAPanelData(result=result, instrument=instrument), layout)
 
 
 def plot_shuffling_comparison(shuff: ShufflingTestResult, instrument: str) -> Figure:

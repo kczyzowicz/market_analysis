@@ -28,10 +28,8 @@ def render_shuffling_tab(ctx: AppContext) -> None:
             shuff = run_shuffling_test(
                 ctx.series.values,
                 n_surrogates=n_surr,
-                q_values=ctx.q_values,
-                deg=ctx.deg,
-                num_scales=ctx.num_scales,
                 progress_callback=progress_bar.progress,
+                **ctx.mfdfa_kwargs,
             )
         except ValueError as e:
             st.error(f"Nie udało się przeprowadzić testu Shuffling: {e}")
