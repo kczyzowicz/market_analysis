@@ -100,3 +100,26 @@ def test_markersize_override_only_for_selected_panel(mfdfa_data):
     assert _marker_sizes(fig.axes[0]) == {4.0}
     assert _marker_sizes(fig.axes[1]) == {9.0}
     plt.close(fig)
+
+
+def test_too_small_panels_report_problem_and_do_not_warn_on_save(mfdfa_data, recwarn):
+    from src.visualization.compose import layout_problem
+
+    panels = get_panels("mfdfa")
+    fig = compose_figure(panels, mfdfa_data, LayoutOptions(ncols=4, width_cm=6.0, font_size=20.0))
+    try:
+        assert "za małe" in layout_problem(fig)
+        figure_to_bytes(fig, "PNG", dpi=72)
+        assert not [w for w in recwarn if "collapsed" in str(w.message)]
+    finally:
+        plt.close(fig)
+
+
+def test_default_layout_has_no_problem(mfdfa_data):
+    from src.visualization.compose import layout_problem
+
+    fig = compose_figure(get_panels("mfdfa")[:4], mfdfa_data, LayoutOptions())
+    try:
+        assert layout_problem(fig) is None
+    finally:
+        plt.close(fig)

@@ -47,6 +47,7 @@ Skrypty uruchamiaj z katalogu głównego z flagą `-m`:
 # Pobranie dziennych notowań (archiwum w raw/, dane do analizy w processed/)
 python -m src.data.download --source yfinance --symbol IBM
 python -m src.data.download --source alpha_vantage --symbol IBM
+python -m src.data.download --source dukascopy --symbol EUR-USD
 ```
 
 ## Źródła danych
@@ -55,6 +56,7 @@ python -m src.data.download --source alpha_vantage --symbol IBM
 |---|---|---|---|
 | Yahoo Finance (`yfinance`) | — | tak (domyślnie) | darmowe, długa historia; nieoficjalne API, bywa zawodne |
 | Alpha Vantage | `ALPHA_VANTAGE_KEY_FREE` w `.env` | opcja (może wymagać planu premium) | darmowy plan: niski limit, ceny nieskorygowane |
+| Dukascopy (`dukascopy-python`) | — | nie dotyczy (forex, metale, indeksy, krypto); akcje/ETF: nieznane | świece dzienne UTC od 2000 r., cena BID lub ASK, wolumen tickowy; forex 5×24 h |
 
 - Każde pobranie trafia do archiwum `raw/{źródło}/{SYMBOL}_{RRRR-MM-DD_GGMMSS}.parquet` (+ `.json` z surową odpowiedzią) i nie jest kasowane.
 - Dane do analizy: `processed/{źródło}_{SYMBOL}_daily.parquet` + `.json` z opisem (źródło, korekta cen, zakres dat, data pobrania).
@@ -129,7 +131,7 @@ finance_analysis/
 │   ├── naming.py              # Konwencja nazw plików wynikowych
 │   ├── data/                  # Rejestr źródeł (source_registry.py), archiwum i bezpiecznik (store.py),
 │   │   │                      # pobieranie z wiersza poleceń (download.py)
-│   │   └── sources/           # Źródła danych wykrywane automatycznie (yahoo_finance.py, alpha_vantage.py)
+│   │   └── sources/           # Źródła danych wykrywane automatycznie (yahoo_finance.py, alpha_vantage.py, dukascopy.py)
 │   ├── analysis/              # mfdfa.py, rolling.py, shuffling.py, synthetic.py (fGn/fBm), cache.py
 │   ├── visualization/         # figures_mfdfa.py, figures_rolling.py, figures_shuffling.py,
 │   │   │                      # rejestr paneli (panel_registry.py), układ i eksport (compose.py)

@@ -20,6 +20,7 @@ from src.visualization.compose import (
     LayoutOptions,
     compose_figure,
     figure_to_bytes,
+    layout_problem,
     panels_to_zip,
 )
 from src.visualization.panel_registry import Panel, get_panels
@@ -187,6 +188,8 @@ def render_panel_board(group: str, data: Any, file_stem: str, default_title: str
 
     fig = compose_figure(selected, data, layout)
     try:
+        if problem := layout_problem(fig):
+            st.warning(problem, icon=":material/aspect_ratio:")
         st.pyplot(fig, width="stretch")
         if mode == "Jedna figura":
             payload = figure_to_bytes(fig, fmt, int(dpi))

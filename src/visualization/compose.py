@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 import math
 import string
+import warnings
 import zipfile
 from dataclasses import dataclass, field
 from typing import Any, Sequence
@@ -16,6 +17,7 @@ from src.visualization.panel_registry import Panel
 
 CM_PER_INCH = 2.54
 EXPORT_FORMATS = {"PNG": "image/png", "PDF": "application/pdf", "SVG": "image/svg+xml"}
+_LAYOUT_PROBLEM_ATTR = "_layout_problem"
 
 
 @dataclass(frozen=True)
@@ -91,7 +93,53 @@ def compose_figure(panels: Sequence[Panel], data: Any, layout: LayoutOptions = L
             ax.set_visible(False)
         if layout.suptitle:
             fig.suptitle(layout.suptitle, fontweight="bold")
+        if not _constrained_layout_fits(fig, ncols, nrows):
+            panel_w = layout.width_cm / ncols
+            setattr(fig, _LAYOUT_PROBLEM_ATTR, (
+                f"Panele są za małe na opisy osi i tytuły ({panel_w:.1f} × {panel_w * layout.aspect:.1f} cm "
+                f"na panel przy czcionce {layout.font_size:g} pt), więc same wykresy byłyby bardzo małe "
+                "albo napisy nachodziłyby na siebie. Zmniejsz liczbę kolumn lub czcionkę, zwiększ szerokość "
+                "figury albo proporcje panelu."
+            ))
     return fig
+
+
+# Minimalna część miejsca na panel, jaką musi zająć sam obszar wykresu (reszta to opisy osi i tytuł)
+MIN_AXES_FRACTION = 0.25
+
+
+def _constrained_layout_fits(fig: Figure, ncols: int, nrows: int) -> bool:
+    """Liczy układ raz, sprawdza go i „zamraża” pozycje osi.
+
+    Zamrożenie jest potrzebne, bo constrained layout liczony od nowa przy każdym rysowaniu
+    (podgląd w Streamlit, eksport) bywa niestabilny przy dużych legendach i małych panelach:
+    matplotlib wypisuje wtedy „constrained_layout not applied because axes sizes collapsed to zero”.
+    Gdy obszary wykresów są zgniecione przez opisy, wracamy do zwykłej siatki i zwracamy False.
+    """
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        fig.draw_without_rendering()
+    collapsed = any("axes sizes collapsed" in str(w.message) for w in caught)
+    slot_w, slot_h = 1.0 / ncols, 1.0 / nrows
+    too_small = any(
+        ax.get_position().width < MIN_AXES_FRACTION * slot_w
+        or ax.get_position().height < MIN_AXES_FRACTION * slot_h
+        for ax in fig.axes if ax.get_visible()
+    )
+    fig.set_layout_engine("none")  # pozycje osi zostają takie, jak policzono powyżej
+    if not (collapsed or too_small):
+        return True
+    # Zwykła siatka zamiast zgniecionych osi (subplots_adjust nie działa po constrained layout)
+    fig.subplotpars.update(wspace=0.45, hspace=0.6)
+    for ax in fig.axes:
+        if ax.get_subplotspec() is not None:
+            ax.set_position(ax.get_subplotspec().get_position(fig))
+    return False
+
+
+def layout_problem(fig: Figure) -> str | None:
+    """Opis problemu z układem figury z ``compose_figure`` (None = układ dopasowany poprawnie)."""
+    return getattr(fig, _LAYOUT_PROBLEM_ATTR, None)
 
 
 def figure_to_bytes(fig: Figure, fmt: str = "PNG", dpi: int = 300) -> bytes:

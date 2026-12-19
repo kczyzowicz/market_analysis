@@ -1,0 +1,18 @@
+{
+  "analysis": "rolling",
+  "instrument": "LIGHTCMDUSD (dukascopy)",
+  "start": "2011-11-11",
+  "end": "2026-12-18",
+  "n": 4584,
+  "data": "bbba0715e425",
+  "window": 350,
+  "step": 5,
+  "deg": 1,
+  "q_values": [
+    2.0
+  ],
+  "num_scales": 30,
+  "s_min": null,
+  "s_max": null,
+  "created_at": "2026-12-19T22:05:35"
+}
