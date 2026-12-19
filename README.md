@@ -140,3 +140,7 @@ finance_analysis/
 │                              # (panel_board.py), ustawienia użytkownika (user_settings.py)
 └── tests/                     # Testy automatyczne (pytest), test_<moduł>.py
 ```
+
+## Wizualizacja struktury projektu
+
+[![Architecture diagram of kczyzowicz/market_analysis](https://gitdiagram.com/kczyzowicz/market_analysis/diagram.png)](https://gitdiagram.com/kczyzowicz/market_analysis?utm_source=readme&utm_medium=picture)
