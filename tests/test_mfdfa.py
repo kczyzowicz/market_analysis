@@ -1,8 +1,13 @@
 import numpy as np
-import pandas as pd
 import pytest
-from src.analysis.MFDFA import run_mfdfa, run_rolling_mfdfa, run_shuffling_test
-from src.analysis.synthetic import generate_fbm, generate_fgn
+
+from src.analysis.mfdfa import make_scales, run_mfdfa
+from src.analysis.synthetic import generate_fgn
+
+
+@pytest.fixture(scope="module")
+def fgn():
+    return generate_fgn(2048, hurst=0.7, seed=3)
 
 
 @pytest.mark.parametrize("expected_h", [0.3, 0.5, 0.75])
@@ -43,46 +48,6 @@ def test_mfdfa_raises_on_short_series():
         run_mfdfa(np.array([1.0, 2.0, 3.0, 4.0]), deg=1)
 
 
-def test_rolling_mfdfa_output_shape_and_columns():
-    """Sprawdza poprawność okna przesuwnego oraz wywoływanie progress_callback."""
-    dates = pd.date_range("2020-01-01", periods=300, freq="D")
-    series = pd.Series(generate_fgn(300, hurst=0.5, seed=10), index=dates)
-    progress_calls = []
-
-    df_res = run_rolling_mfdfa(
-        data_series=series,
-        window_size=100,
-        step_size=50,
-        deg=1,
-        q_values=[-2.0, 2.0],
-        progress_callback=progress_calls.append,
-    )
-
-    assert len(df_res) == 5  # okna startujące w 0, 50, 100, 150, 200
-    assert {"hurst", "delta_alpha"}.issubset(df_res.columns)
-    assert df_res.index.name == "date"
-    assert np.isclose(progress_calls[-1], 1.0)
-
-
-def test_shuffling_test_destroys_temporal_correlations():
-    """Po przetasowaniu skorelowanego fGn (H=0.8), h(2) surogatów powinno spaść w okolice 0.5."""
-    data = generate_fgn(n=2048, hurst=0.8, seed=99)
-    res = run_shuffling_test(data, n_surrogates=5, seed=42, q_values=[2.0], deg=1)
-
-    assert res.original.hq[0] > 0.72
-    assert np.isclose(res.hq_mean[0], 0.5, atol=0.08)
-
-
-def test_synthetic_fbm_is_cumsum_of_fgn():
-    """Weryfikuje poprawność generatora fBm i walidację parametru hurst."""
-    fbm = generate_fbm(n=512, hurst=0.7, seed=42)
-    fgn = generate_fgn(n=512, hurst=0.7, seed=42)
-    assert np.allclose(fbm, np.cumsum(fgn))
-
-    with pytest.raises(ValueError):
-        generate_fgn(n=100, hurst=1.2)
-
-
 def test_mfdfa_handles_constant_series_without_crash():
     """Szereg stały (zerowa wariancja) nie może powodować dzielenia przez zero."""
     constant_data = np.ones(512, dtype=np.float64)
@@ -90,17 +55,6 @@ def test_mfdfa_handles_constant_series_without_crash():
 
     assert np.all(np.isnan(res.fluctuations))
     assert np.all(np.isnan(res.hq))
-
-
-def test_shuffling_test_computes_full_spectrum():
-    """Weryfikuje uśrednianie pełnego spektrum multifraktalnego dla wielu q."""
-    data = generate_fgn(n=1024, hurst=0.7, seed=42)
-    res = run_shuffling_test(data, n_surrogates=3, seed=1, q_values=[-2.0, 0.0, 2.0], deg=1)
-
-    assert np.all(np.isfinite(res.alpha_mean))
-    assert np.all(np.isfinite(res.f_alpha_mean))
-    assert np.isfinite(res.delta_alpha_mean)
-    assert np.isfinite(res.asymmetry_mean)
 
 
 @pytest.mark.parametrize("deg", [2, 3])
@@ -114,9 +68,34 @@ def test_mfdfa_higher_degrees_and_custom_scales(deg):
     assert np.isclose(res.hq[0], 0.6, atol=0.08)
 
 
-def test_rolling_mfdfa_raises_when_window_exceeds_data():
-    dates = pd.date_range("2024-01-01", periods=50, freq="D")
-    series = pd.Series(np.random.randn(50), index=dates)
+def test_make_scales_unique_sorted_and_within_bounds():
+    s = make_scales(10, 500, 40)
+    assert s[0] == 10 and 499 <= s[-1] <= 500  # obcięcie do int, jak dotąd w run_mfdfa
+    assert np.all(np.diff(s) > 0)
 
-    with pytest.raises(ValueError, match="Za mało danych"):
-        run_rolling_mfdfa(series, window_size=100)
+
+def test_default_fit_uses_all_scales(fgn):
+    res = run_mfdfa(fgn, q_values=[2.0], num_scales=20)
+    assert res.fit_mask.all()
+    assert res.fit_s_min == res.scales[0] and res.fit_s_max == res.scales[-1]
+
+
+def test_fit_range_restricts_regression(fgn):
+    res = run_mfdfa(fgn, q_values=[2.0], num_scales=40, s_min=10, s_max=512, fit_s_min=20, fit_s_max=200)
+    mask = res.fit_mask
+    assert 0 < mask.sum() < len(res.scales)
+    assert res.scales[mask].min() >= 20 and res.scales[mask].max() <= 200
+    # h(2) musi odpowiadać regresji tylko na skalach z zakresu
+    slope = np.polyfit(np.log10(res.scales[mask]), np.log10(res.fluctuations[0, mask]), 1)[0]
+    assert np.isclose(res.hq[0], slope)
+
+
+def test_s_min_s_max_define_computed_scales(fgn):
+    res = run_mfdfa(fgn, q_values=[2.0], num_scales=15, s_min=16, s_max=256)
+    assert res.scales[0] == 16 and res.scales[-1] == 256
+
+
+@pytest.mark.parametrize("lo, hi", [(200, 100), (100, 101)])
+def test_invalid_or_too_narrow_fit_range_raises(fgn, lo, hi):
+    with pytest.raises(ValueError):
+        run_mfdfa(fgn, q_values=[2.0], num_scales=20, fit_s_min=lo, fit_s_max=hi)

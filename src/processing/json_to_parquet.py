@@ -2,7 +2,7 @@ import json
 from pathlib import Path
 import numpy as np
 import pandas as pd
-from src.config import PROCESSED_DIR, RAW_DIR
+from src.paths import PROCESSED_DIR, RAW_DIR
 
 
 def process_json_to_parquet(symbol: str) -> Path:

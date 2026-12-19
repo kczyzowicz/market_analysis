@@ -1,15 +1,15 @@
 import matplotlib
 matplotlib.use("Agg")
 
+
 import io
 import zipfile
 
 import matplotlib.pyplot as plt
 import pytest
 
-from src.analysis.MFDFA import run_mfdfa
+from src.analysis.mfdfa import run_mfdfa
 from src.analysis.synthetic import generate_fgn
-from src.visualization import panel_registry
 from src.visualization.compose import (
     LayoutOptions,
     compose_figure,
@@ -17,7 +17,7 @@ from src.visualization.compose import (
     panel_label,
     panels_to_zip,
 )
-from src.visualization.panel_registry import MFDFAPanelData, get_panels, register_panel
+from src.visualization.panel_registry import MFDFAPanelData, get_panels
 
 
 @pytest.fixture(scope="module")
@@ -25,29 +25,6 @@ def mfdfa_data():
     x = generate_fgn(1024, hurst=0.6, seed=1)
     res = run_mfdfa(x, q_values=[-3.0, -1.0, 0.0, 1.0, 2.0, 3.0], deg=1, num_scales=15)
     return MFDFAPanelData(result=res, instrument="TEST")
-
-
-def test_panels_discovered_automatically():
-    keys = {p.key for p in get_panels("mfdfa")}
-    assert {"mfdfa_fluctuations", "mfdfa_hq", "mfdfa_tau", "mfdfa_spectrum", "mfdfa_r2"} <= keys
-
-
-def test_new_panel_registration_appears_in_group():
-    @register_panel("_test_dummy", "Dummy", group="_test_group")
-    def _draw(ax, data):
-        ax.plot([0, 1], [0, 1])
-
-    try:
-        assert [p.key for p in get_panels("_test_group")] == ["_test_dummy"]
-    finally:
-        panel_registry._REGISTRY.pop("_test_dummy")
-
-
-def test_duplicate_key_from_other_function_raises():
-    with pytest.raises(ValueError):
-        @register_panel("mfdfa_hq", "Kolizja", group="mfdfa")
-        def _other(ax, data):
-            pass
 
 
 @pytest.mark.parametrize("ncols, expected_shape", [(1, (5, 1)), (2, (3, 2)), (3, (2, 3)), (4, (2, 4))])

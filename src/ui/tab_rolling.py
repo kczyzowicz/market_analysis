@@ -1,10 +1,11 @@
 import streamlit as st
 
-from src.analysis.storage import get_or_compute_rolling_mfdfa
+from src.analysis.cache import get_or_compute_rolling_mfdfa
 from src.ui.components import clamp_state, section_header, show_plot_with_download, synced_slider
-from src.analysis.MFDFA import make_scales
+from src.analysis.mfdfa import make_scales
+from src.naming import date_bounds, file_stem
 from src.ui.sidebar import AppContext
-from src.visualization.get_figure import plot_alpha_histogram, plot_rolling_dfa
+from src.visualization.figures_rolling import plot_alpha_histogram, plot_rolling_dfa
 
 _STATE_KEY = "rolling_result"
 _MIN_UNIQUE_SCALES = 8
@@ -123,6 +124,7 @@ def render_rolling_tab(ctx: AppContext) -> None:
             "step": step_size,
             "deg": ctx.deg,
             "scales": roll_scales,
+            "dates": date_bounds(ctx.series.index),
         }
 
     result = st.session_state.get(_STATE_KEY)
@@ -136,6 +138,9 @@ def render_rolling_tab(ctx: AppContext) -> None:
         + _scales_caption(result.get("scales"))
     )
 
+    stem_params = dict(win=result["window"], step=result["step"], deg=result["deg"])
+    dates = result.get("dates", (None, None))
+
     fig_roll = plot_rolling_dfa(
         price_series=result["price"],
         alpha_series=result["df"]["hurst"],
@@ -146,7 +151,7 @@ def render_rolling_tab(ctx: AppContext) -> None:
     )
     show_plot_with_download(
         fig_roll,
-        filename=f"{result['instrument']}_rolling_w{result['window']}.png",
+        filename=file_stem(result["instrument"], "rolling", *dates, **stem_params) + ".png",
         key="dl_roll",
     )
 
@@ -159,6 +164,6 @@ def render_rolling_tab(ctx: AppContext) -> None:
     )
     show_plot_with_download(
         fig_hist,
-        filename=f"{result['instrument']}_hist_w{result['window']}.png",
+        filename=file_stem(result["instrument"], "rolling-hist", *dates, **stem_params) + ".png",
         key="dl_hist",
     )

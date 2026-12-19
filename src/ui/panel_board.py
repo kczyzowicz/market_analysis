@@ -2,7 +2,7 @@
 
 Użycie w zakładce::
 
-    render_panel_board("mfdfa", data, file_stem="IBM_mfdfa", default_title="Analiza MF-DFA: IBM")
+    render_panel_board("mfdfa", data, file_stem="IBM_mfdfa_2015-01-02_2024-12-31_deg-1", default_title="Analiza MF-DFA: IBM")
 
 Lista wykresów pochodzi z ``src/visualization/panels/`` — nowe pliki pojawiają się tu same.
 """
@@ -94,7 +94,7 @@ def _render_panel_picker(group: str, panels_by_key: dict[str, Panel], order: lis
             st.checkbox("Własny rozmiar punktów", key=_custom_ms_key(group, key),
                         help="Zaznacz, aby ten wykres nie używał globalnego rozmiaru punktów")
             st.number_input(
-                "Rozmiar punktów [pt]", min_value=0.0, max_value=20.0, value=5.0, step=0.5,
+                "Rozmiar punktów [pt]", min_value=0.0, max_value=20.0, value=3.0, step=0.5,
                 key=_ms_key(group, key), disabled=not st.session_state.get(_custom_ms_key(group, key), False),
             )
         c_up.button(
@@ -127,7 +127,7 @@ def _render_layout_controls(group: str, default_title: str) -> LayoutOptions:
         "Czcionka [pt]", min_value=6.0, max_value=20.0, value=9.0, step=0.5, key=f"{group}_font",
     )
     markersize = st.number_input(
-        "Rozmiar punktów [pt]", min_value=0.0, max_value=20.0, value=5.0, step=0.5, key=f"{group}_markersize",
+        "Rozmiar punktów [pt]", min_value=0.0, max_value=20.0, value=3.0, step=0.5, key=f"{group}_markersize",
         help="Wspólny dla wszystkich wykresów. Dla pojedynczego wykresu można go nadpisać "
              "przyciskiem ustawień obok jego nazwy. 0 ukrywa punkty.",
     )
@@ -193,7 +193,7 @@ def render_panel_board(group: str, data: Any, file_stem: str, default_title: str
             file_name, mime = f"{file_stem}.{fmt.lower()}", EXPORT_FORMATS[fmt]
         else:
             payload = panels_to_zip(selected, data, layout, fmt, int(dpi), prefix=f"{file_stem}_")
-            file_name, mime = f"{file_stem}_panele.zip", "application/zip"
+            file_name, mime = f"{file_stem}_panels.zip", "application/zip"
     finally:
         plt.close(fig)
 

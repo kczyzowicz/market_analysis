@@ -1,7 +1,7 @@
 import json
 from unittest.mock import Mock
 import pytest
-import src.downloaders.fetch_data as fetcher
+import src.data.alpha_vantage as fetcher
 
 
 def _mock_response(payload: dict) -> Mock:

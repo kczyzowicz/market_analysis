@@ -1,25 +1,57 @@
+"""Zapis wyników na dysk: cache Rolling DFA (.parquet + .json) i wyniki MF-DFA (.npz)."""
+
+import datetime as dt
+import json
 from pathlib import Path
 from typing import Callable
+
 import numpy as np
 import pandas as pd
-from src.config import ANALYTICS_DIR
-from src.analysis.MFDFA import MFDFAResult, run_rolling_mfdfa
+
+from src.naming import data_fingerprint, date_bounds, file_stem, jsonable_params, params_hash
+from src.paths import ANALYTICS_DIR
+from src.analysis.mfdfa import MFDFAResult
+from src.analysis.rolling import run_rolling_mfdfa
 
 
-def _rolling_cache_path(
+def rolling_cache_params(
     symbol: str,
+    data_series: pd.Series,
     window_size: int,
     step_size: int,
     deg: int,
-    num_scales: int = 30,
-    s_min: int | None = None,
-    s_max: int | None = None,
-) -> Path:
-    # Parametry skal są częścią klucza: inne skale nie mogą zwrócić starego wyniku z cache
-    smin = "auto" if s_min is None else s_min
-    smax = "auto" if s_max is None else s_max
-    name = f"{symbol.upper()}_rolling_w{window_size}_s{step_size}_d{deg}_n{num_scales}_smin{smin}_smax{smax}"
-    return ANALYTICS_DIR / f"{name}.parquet"
+    q_values,
+    num_scales: int,
+    s_min: int | None,
+    s_max: int | None,
+) -> dict:
+    """Komplet parametrów, od których zależy wynik Rolling DFA (klucz cache)."""
+    clean = data_series.dropna()
+    start, end = date_bounds(clean.index)
+    return {
+        "analysis": "rolling",
+        "instrument": symbol,
+        "start": start,
+        "end": end,
+        "n": len(clean),
+        "data": data_fingerprint(clean.values),
+        "window": int(window_size),
+        "step": int(step_size),
+        "deg": int(deg),
+        "q_values": [float(q) for q in np.atleast_1d(q_values)],
+        "num_scales": int(num_scales),
+        "s_min": s_min,
+        "s_max": s_max,
+    }
+
+
+def rolling_cache_path(params: dict) -> Path:
+    """Czytelna nazwa (instrument, daty, okno, krok, stopień) + skrót kompletu parametrów."""
+    stem = file_stem(
+        params["instrument"], "rolling", params["start"], params["end"],
+        win=params["window"], step=params["step"], deg=params["deg"],
+    )
+    return ANALYTICS_DIR / f"{stem}_{params_hash(params)}.parquet"
 
 
 def get_or_compute_rolling_mfdfa(
@@ -37,9 +69,16 @@ def get_or_compute_rolling_mfdfa(
 ) -> pd.DataFrame:
     """
     Zwraca wyniki Rolling MF-DFA z cache w analytics/ lub oblicza je i zapisuje.
+
+    Klucz cache obejmuje instrument, zakres dat, odcisk danych i wszystkie parametry,
+    więc zmiana któregokolwiek z nich liczy wynik od nowa. Obok pliku .parquet zapisywany
+    jest plik .json z pełnymi parametrami.
     """
     ANALYTICS_DIR.mkdir(parents=True, exist_ok=True)
-    cache_path = _rolling_cache_path(symbol, window_size, step_size, deg, num_scales, s_min, s_max)
+    params = rolling_cache_params(
+        symbol, data_series, window_size, step_size, deg, q_values, num_scales, s_min, s_max
+    )
+    cache_path = rolling_cache_path(params)
 
     if cache_path.exists() and not force_recompute:
         return pd.read_parquet(cache_path)
@@ -56,6 +95,10 @@ def get_or_compute_rolling_mfdfa(
         s_max=s_max,
     )
     df_result.to_parquet(cache_path, engine="pyarrow")
+    meta = {**params, "created_at": dt.datetime.now().isoformat(timespec="seconds")}
+    cache_path.with_suffix(".json").write_text(
+        json.dumps(jsonable_params(meta), ensure_ascii=False, indent=2), encoding="utf-8"
+    )
     return df_result
 
 

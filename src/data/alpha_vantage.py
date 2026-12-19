@@ -3,7 +3,7 @@ import os
 import requests
 from dotenv import load_dotenv
 from pathlib import Path
-from src.config import RAW_DIR
+from src.paths import RAW_DIR
 
 load_dotenv()
 

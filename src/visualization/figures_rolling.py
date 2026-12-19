@@ -1,12 +1,9 @@
+"""Figury zakładki Rolling DFA: cena z kroczącym h(2) oraz histogram h(2)."""
+
 import matplotlib.dates as mdates
 import matplotlib.pyplot as plt
-from matplotlib.figure import Figure
-import numpy as np
 import pandas as pd
-from src.analysis.MFDFA import MFDFAResult, ShufflingTestResult
-from src.visualization.compose import LayoutOptions, compose_figure
-from src.visualization.panel_registry import MFDFAPanelData, get_panels
-
+from matplotlib.figure import Figure
 
 
 def plot_rolling_dfa(
@@ -113,48 +110,6 @@ def plot_alpha_histogram(
     ax.set_xlabel(r"Wartość wykładnika $h(2)$", fontsize=11)
     ax.set_ylabel("Gęstość prawdopodobieństwa", fontsize=11)
     ax.legend(frameon=True, loc="upper right")
-
-    fig.tight_layout()
-    return fig
-
-
-def plot_mfdfa_summary(result: MFDFAResult, instrument: str) -> Figure:
-    """Generuje 4-panelowy wykres diagnostyczny dla pełnej analizy MF-DFA (układ 2×2)."""
-    panels = [p for p in get_panels("mfdfa") if p.default]
-    layout = LayoutOptions(
-        ncols=2, width_cm=33.0, aspect=0.68, font_size=11, panel_labels=False,
-        suptitle=f"Analiza MF-DFA: {instrument} ($\\Delta\\alpha = {result.delta_alpha:.3f}$)",
-    )
-    return compose_figure(panels, MFDFAPanelData(result=result, instrument=instrument), layout)
-
-
-def plot_shuffling_comparison(shuff: ShufflingTestResult, instrument: str) -> Figure:
-    """Generuje wykres porównawczy h(q) oraz f(alpha) dla oryginału i surogatów."""
-    plt.style.use("seaborn-v0_8-whitegrid")
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(13, 5))
-    fig.suptitle(f"Test surogatowy (Shuffling): {instrument}", fontsize=14, fontweight="bold")
-
-    ax1.plot(shuff.original.q_values, shuff.original.hq, "o-", color="#2980b9", label="Oryginał")
-    ax1.plot(shuff.original.q_values, shuff.hq_mean, "s--", color="#e67e22", label="Shuffled (średnia)")
-    ax1.fill_between(
-        shuff.original.q_values,
-        shuff.hq_mean - 2 * shuff.hq_std,
-        shuff.hq_mean + 2 * shuff.hq_std,
-        color="#e67e22",
-        alpha=0.2,
-        label=r"$\pm 2\sigma$",
-    )
-    ax1.set_title("Porównanie $h(q)$")
-    ax1.set_xlabel("$q$")
-    ax1.set_ylabel("$h(q)$")
-    ax1.legend()
-
-    ax2.plot(shuff.original.alpha, shuff.original.f_alpha, "o-", color="#2980b9", label="Oryginał")
-    ax2.plot(shuff.alpha_mean, shuff.f_alpha_mean, "s--", color="#e67e22", label="Shuffled (średnia)")
-    ax2.set_title(r"Porównanie spektrum $f(\alpha)$")
-    ax2.set_xlabel(r"$\alpha$")
-    ax2.set_ylabel(r"$f(\alpha)$")
-    ax2.legend()
 
     fig.tight_layout()
     return fig

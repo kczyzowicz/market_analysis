@@ -4,10 +4,11 @@ import pandas as pd
 import streamlit as st
 
 from src.analysis.synthetic import generate_fgn
-from src.config import PROCESSED_DIR
-from src.downloaders.fetch_data import fetch_daily_data
+from src.naming import fgn_instrument_name
+from src.paths import PROCESSED_DIR
+from src.data.alpha_vantage import fetch_daily_data
 from src.processing.json_to_parquet import process_json_to_parquet
-from src.analysis.MFDFA import make_scales
+from src.analysis.mfdfa import make_scales
 from src.ui.components import clamp_state, synced_slider
 
 SOURCE_MARKET = "Dane rynkowe (API / cache)"
@@ -103,7 +104,7 @@ def _render_fgn_source() -> tuple[pd.Series, pd.Series, str]:
     dates = pd.date_range("2020-01-01", periods=int(n_samples), freq="D")
     series = pd.Series(fgn, index=dates, name="log_return")
     price_series = pd.Series(np.cumsum(fgn), index=dates, name="close")
-    return series, price_series, f"fGn_H{hurst_true}"
+    return series, price_series, fgn_instrument_name(float(hurst_true), int(n_samples), int(seed))
 
 
 def _render_fit_range(n: int, deg: int, num_scales: int) -> dict:

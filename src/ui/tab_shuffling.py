@@ -1,9 +1,10 @@
 import streamlit as st
 
-from src.analysis.MFDFA import run_shuffling_test
+from src.analysis.shuffling import run_shuffling_test
 from src.ui.components import section_header, show_plot_with_download, synced_slider
+from src.naming import date_bounds, file_stem
 from src.ui.sidebar import AppContext
-from src.visualization.get_figure import plot_shuffling_comparison
+from src.visualization.figures_shuffling import plot_shuffling_comparison
 
 _STATE_KEY = "shuffling_result"
 
@@ -42,6 +43,7 @@ def render_shuffling_tab(ctx: AppContext) -> None:
             "instrument": ctx.instrument_name,
             "n_surr": n_surr,
             "deg": ctx.deg,
+            "dates": date_bounds(ctx.series.index),
         }
 
     saved = st.session_state.get(_STATE_KEY)
@@ -63,6 +65,9 @@ def render_shuffling_tab(ctx: AppContext) -> None:
     fig_s = plot_shuffling_comparison(shuff, instrument=saved["instrument"])
     show_plot_with_download(
         fig_s,
-        filename=f"{saved['instrument']}_shuffling.png",
+        filename=file_stem(
+            saved["instrument"], "shuffling", *saved.get("dates", (None, None)),
+            deg=saved["deg"], surr=saved["n_surr"],
+        ) + ".png",
         key="dl_shuff",
     )

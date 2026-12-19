@@ -172,7 +172,7 @@ def render_settings_download(slot) -> None:
     slot.download_button(
         "Zapisz ustawienia (JSON)",
         data=settings_to_json(st.session_state),
-        file_name=f"ustawienia_mfdfa_{dt.datetime.now():%Y%m%d_%H%M}.json",
+        file_name=f"settings_{dt.datetime.now():%Y-%m-%d_%H%M}.json",
         mime="application/json",
         icon=":material/save:",
         on_click="ignore",

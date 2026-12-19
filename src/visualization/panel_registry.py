@@ -29,7 +29,7 @@ from typing import Any, Callable
 import pandas as pd
 from matplotlib.axes import Axes
 
-from src.analysis.MFDFA import MFDFAResult
+from src.analysis.mfdfa import MFDFAResult
 
 PANELS_PACKAGE = "src.visualization.panels"
 

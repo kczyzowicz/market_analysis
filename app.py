@@ -1,6 +1,6 @@
 import streamlit as st
 
-from src.ui.settings import apply_uploaded_settings, render_settings_box, render_settings_download
+from src.ui.user_settings import apply_uploaded_settings, render_settings_box, render_settings_download
 from src.ui.sidebar import render_sidebar
 from src.ui.tab_mfdfa import render_mfdfa_tab
 from src.ui.tab_rolling import render_rolling_tab

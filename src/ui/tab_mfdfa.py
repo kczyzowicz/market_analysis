@@ -2,7 +2,8 @@ import numpy as np
 import pandas as pd
 import streamlit as st
 
-from src.analysis.MFDFA import MFDFAResult, run_mfdfa
+from src.analysis.mfdfa import MFDFAResult, run_mfdfa
+from src.naming import date_bounds, file_stem
 from src.ui.components import section_header
 from src.ui.panel_board import render_panel_board
 from src.ui.sidebar import AppContext
@@ -61,7 +62,10 @@ def render_mfdfa_tab(ctx: AppContext) -> None:
     render_panel_board(
         "mfdfa",
         MFDFAPanelData(result=res, instrument=ctx.instrument_name, series=ctx.series),
-        file_stem=f"{ctx.instrument_name}_mfdfa",
+        file_stem=file_stem(
+            ctx.instrument_name, "mfdfa", *date_bounds(ctx.series.index),
+            deg=ctx.deg, fit=(res.fit_s_min, res.fit_s_max),
+        ),
         default_title=f"Analiza MF-DFA: {ctx.instrument_name}",
     )
 
