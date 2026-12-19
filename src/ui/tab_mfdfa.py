@@ -2,7 +2,7 @@ import numpy as np
 import pandas as pd
 import streamlit as st
 
-from src.analysis.mfdfa import MFDFAResult, run_mfdfa
+from src.analysis.mfdfa import MFDFAResult, reliability_warnings, run_mfdfa
 from src.naming import date_bounds, file_stem
 from src.ui.components import section_header
 from src.ui.panel_board import render_panel_board
@@ -52,6 +52,9 @@ def render_mfdfa_tab(ctx: AppContext) -> None:
         "Średnie R²", f"{np.nanmean(res.r2):.4f}", border=True,
         help="Średnia jakość dopasowania regresji log-log po wszystkich q",
     )
+
+    for msg in reliability_warnings(res, int(np.isfinite(ctx.series.values).sum())):
+        st.warning(msg, icon=":material/warning:")
 
     n_fit = int(np.sum(res.fit_mask))
     st.caption(

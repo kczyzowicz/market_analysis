@@ -192,3 +192,35 @@ def run_mfdfa(
         fit_s_min=fit_lo,
         fit_s_max=fit_hi,
     )
+
+
+# Progi wiarygodności (orientacyjne; wartości z literatury MF-DFA bywają ostrzejsze)
+MIN_SERIES_LENGTH = 1000   # krótszy szereg: h(q) i Δα mają duży rozrzut
+MIN_FIT_DECADES = 1.0      # zakres dopasowania co najmniej s_max/s_min = 10
+MIN_FIT_POINTS = 10        # liczba skal w regresji log-log
+
+
+def reliability_warnings(result: MFDFAResult, n: int) -> list[str]:
+    """Ostrzeżenia o warunkach, w których wynik MF-DFA jest mało wiarygodny (pusta lista = OK)."""
+    warnings = []
+    if n < MIN_SERIES_LENGTH:
+        warnings.append(
+            f"Szereg ma tylko {n} próbek (zalecane co najmniej {MIN_SERIES_LENGTH}). "
+            "h(q), a zwłaszcza Δα, mogą mieć duży rozrzut. Wydłuż zakres dat lub pobierz pełną historię."
+        )
+    fit = result.fit_mask
+    fit_scales = result.scales[fit]
+    if len(fit_scales) >= 2:
+        decades = float(np.log10(fit_scales[-1] / fit_scales[0]))
+        if decades < MIN_FIT_DECADES:
+            warnings.append(
+                f"Zakres dopasowania jest wąski: s od {fit_scales[0]} do {fit_scales[-1]} "
+                f"({decades:.2f} dekady, zalecane co najmniej {MIN_FIT_DECADES:g}). "
+                "Nachylenie log-log jest wtedy słabo określone."
+            )
+    if int(np.sum(fit)) < MIN_FIT_POINTS:
+        warnings.append(
+            f"W dopasowaniu jest tylko {int(np.sum(fit))} skal (zalecane co najmniej {MIN_FIT_POINTS}). "
+            "Zwiększ liczbę skal albo poszerz zakres."
+        )
+    return warnings

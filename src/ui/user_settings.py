@@ -23,9 +23,10 @@ SYNCED_SLIDERS = (
 )
 
 PERSISTED_KEYS = (
-    "source_mode", "ticker", "date_range", "fgn_seed",
+    "source_mode", "data_source", "ticker", "date_range", "fgn_seed",
     "fit_custom", "fit_s_min", "fit_s_max",
     "roll_scale_custom", "roll_s_min", "roll_s_max",
+    "shuff_seed",
 )
 
 # Grupy menu wykresów (panel_board) — zapisywane są wszystkie ich ustawienia oprócz przycisków
@@ -36,7 +37,13 @@ _PANEL_BUTTON_SUFFIXES = ("_all", "_none", "_download")
 _DATE_KEYS = ("date_range",)
 
 
-def _is_panel_setting(key: str) -> bool:
+# Opcje źródeł danych (checkboxy src_<źródło>_<opcja>)
+SOURCE_OPTION_PREFIX = "src_"
+
+
+def _is_prefixed_setting(key: str) -> bool:
+    if key.startswith(SOURCE_OPTION_PREFIX):
+        return True
     if not any(key.startswith(f"{g}_") for g in PANEL_GROUPS):
         return False
     if any(part in key for part in _PANEL_BUTTON_PARTS):
@@ -67,7 +74,7 @@ def collect_settings(state: MutableMapping[str, Any]) -> dict[str, Any]:
     for key in PERSISTED_KEYS:
         if key in state and state[key] is not None:
             out[key] = _to_json_value(key, state[key])
-    for key in sorted(k for k in state.keys() if isinstance(k, str) and _is_panel_setting(k)):
+    for key in sorted(k for k in state.keys() if isinstance(k, str) and _is_prefixed_setting(k)):
         value = state[key]
         if isinstance(value, (bool, int, float, str, list)) or value is None:
             out[key] = value
@@ -104,7 +111,7 @@ def apply_settings(state: MutableMapping[str, Any], text: str | bytes) -> tuple[
         if key in SYNCED_SLIDERS:
             state[f"{key}_sld"] = value
             state[f"{key}_num"] = value
-        elif key in PERSISTED_KEYS or _is_panel_setting(key):
+        elif key in PERSISTED_KEYS or _is_prefixed_setting(key):
             try:
                 state[key] = _from_json_value(key, value)
             except (TypeError, ValueError):

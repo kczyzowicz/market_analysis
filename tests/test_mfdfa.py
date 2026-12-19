@@ -99,3 +99,21 @@ def test_s_min_s_max_define_computed_scales(fgn):
 def test_invalid_or_too_narrow_fit_range_raises(fgn, lo, hi):
     with pytest.raises(ValueError):
         run_mfdfa(fgn, q_values=[2.0], num_scales=20, fit_s_min=lo, fit_s_max=hi)
+
+
+def test_reliability_warnings_flag_short_series_and_narrow_fit():
+    from src.analysis.mfdfa import reliability_warnings
+
+    short = generate_fgn(300, hurst=0.6, seed=1)
+    res = run_mfdfa(short, q_values=[2.0], num_scales=20)
+    msgs = reliability_warnings(res, len(short))
+    assert any("300 próbek" in m for m in msgs)
+    assert any("wąski" in m for m in msgs)  # skale 10..75 to mniej niż dekada
+
+
+def test_reliability_warnings_empty_for_good_setup():
+    from src.analysis.mfdfa import reliability_warnings
+
+    x = generate_fgn(4096, hurst=0.6, seed=1)
+    res = run_mfdfa(x, q_values=[2.0], num_scales=40)
+    assert reliability_warnings(res, len(x)) == []

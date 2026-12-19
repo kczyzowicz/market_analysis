@@ -5,11 +5,9 @@ import streamlit as st
 
 from src.analysis.synthetic import generate_fgn
 from src.naming import fgn_instrument_name
-from src.paths import PROCESSED_DIR
-from src.data.alpha_vantage import fetch_daily_data
-from src.processing.json_to_parquet import process_json_to_parquet
 from src.analysis.mfdfa import make_scales
 from src.ui.components import clamp_state, synced_slider
+from src.ui.data_source import render_market_source
 
 SOURCE_MARKET = "Dane rynkowe (API / cache)"
 SOURCE_FGN = "Syntetyczny fGn (benchmark)"
@@ -37,60 +35,6 @@ class AppContext:
             q_values=self.q_values, deg=self.deg, num_scales=self.num_scales,
             s_min=self.s_min, s_max=self.s_max, fit_s_min=self.fit_s_min, fit_s_max=self.fit_s_max,
         )
-
-
-@st.cache_data
-def load_market_data(symbol: str, force_download: bool = False) -> pd.DataFrame:
-    parquet_path = PROCESSED_DIR / f"{symbol.upper()}_daily.parquet"
-    if not parquet_path.exists() or force_download:
-        fetch_daily_data(symbol)
-        process_json_to_parquet(symbol)
-    return pd.read_parquet(parquet_path)
-
-
-def _render_market_source() -> tuple[pd.Series, pd.Series, str]:
-    col_t, col_b = st.sidebar.columns([3, 2], vertical_alignment="bottom")
-    st.session_state.setdefault("ticker", "IBM")
-    symbol = col_t.text_input("Ticker", key="ticker", help="Np. IBM, AAPL, MSFT").strip().upper()
-    force_dl = col_b.button(
-        "Pobierz",
-        icon=":material/cloud_download:",
-        help="Pobierz świeże dane z API Alpha Vantage i nadpisz cache",
-        width="stretch",
-    )
-
-    if not symbol:
-        st.sidebar.warning("Podaj ticker instrumentu.")
-        st.info("Wpisz ticker w panelu bocznym, aby wczytać dane.")
-        st.stop()
-
-    try:
-        with st.spinner(f"Wczytywanie danych {symbol}…"):
-            df = load_market_data(symbol, force_download=force_dl)
-    except Exception as e:
-        st.sidebar.error("Nie udało się wczytać danych.")
-        st.error(f"Błąd pobierania/wczytywania danych dla **{symbol}**: {e}")
-        st.stop()
-
-    min_date, max_date = df.index.min().date(), df.index.max().date()
-    # Zakres dat przycięty do dostępnych danych (zmiana tickera lub wczytane ustawienia)
-    saved = st.session_state.get("date_range")
-    if not saved:
-        st.session_state["date_range"] = (min_date, max_date)
-    elif len(saved) == 2:  # przy 1 dacie użytkownik jest w trakcie wybierania zakresu
-        start = min(max(saved[0], min_date), max_date)
-        end = max(min(saved[1], max_date), start)
-        st.session_state["date_range"] = (start, end)
-    date_range = st.sidebar.date_input(
-        "Zakres dat",
-        min_value=min_date,
-        max_value=max_date,
-        key="date_range",
-    )
-    if len(date_range) == 2:
-        df = df.loc[str(date_range[0]) : str(date_range[1])]
-
-    return df["log_return"].dropna(), df["close"], symbol
 
 
 def _render_fgn_source() -> tuple[pd.Series, pd.Series, str]:
@@ -152,7 +96,7 @@ def render_sidebar() -> AppContext:
     )
 
     if source_mode == SOURCE_MARKET:
-        series, price_series, instrument_name = _render_market_source()
+        series, price_series, instrument_name = render_market_source()
     else:
         series, price_series, instrument_name = _render_fgn_source()
 

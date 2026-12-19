@@ -44,13 +44,23 @@ streamlit run app.py
 Skrypty uruchamiaj z katalogu głównego z flagą `-m`:
 
 ```bash
-# Pobranie surowych danych JSON do folderu raw/
-python -m src.data.alpha_vantage
-
-# Czyszczenie danych, obliczenie log_return i zapis do processed/ (.parquet)
-python -m src.processing.json_to_parquet
-
+# Pobranie dziennych notowań (archiwum w raw/, dane do analizy w processed/)
+python -m src.data.download --source yfinance --symbol IBM
+python -m src.data.download --source alpha_vantage --symbol IBM
 ```
+
+## Źródła danych
+
+| Źródło | Klucz | Ceny skorygowane | Uwagi |
+|---|---|---|---|
+| Yahoo Finance (`yfinance`) | — | tak (domyślnie) | darmowe, długa historia; nieoficjalne API, bywa zawodne |
+| Alpha Vantage | `ALPHA_VANTAGE_KEY_FREE` w `.env` | opcja (może wymagać planu premium) | darmowy plan: niski limit, ceny nieskorygowane |
+
+- Każde pobranie trafia do archiwum `raw/{źródło}/{SYMBOL}_{RRRR-MM-DD_GGMMSS}.parquet` (+ `.json` z surową odpowiedzią) i nie jest kasowane.
+- Dane do analizy: `processed/{źródło}_{SYMBOL}_daily.parquet` + `.json` z opisem (źródło, korekta cen, zakres dat, data pobrania).
+- **Bezpiecznik:** nowe pobranie nie zastąpi danych do analizy, jeśli obejmuje krótszy okres albo jest nieskorygowane zamiast skorygowanego. W panelu bocznym pojawia się wtedy „Zastąp mimo to” / „Zostaw obecne”.
+- **Nowe źródło** = nowy plik w `src/data/sources/` z funkcją `@register_source` (przykład w `src/data/source_registry.py`).
+- Stare pliki `raw/{SYMBOL}_daily.json` i `processed/{SYMBOL}_daily.parquet` nie są już używane.
 
 ## Zakres skal i zapis ustawień
 
@@ -76,6 +86,12 @@ def draw_moj_wykres(ax, data: MFDFAPanelData) -> None:
 ```
 
 Funkcja rysuje na jednej osi `ax` i nie ustawia tytułu (tytuł i etykietę dodaje aplikacja). Nie wpisuj na sztywno `markersize=...`: rozmiar punktów ustawia GUI (globalnie w „Układ i eksport” albo osobno dla wykresu przyciskiem ustawień obok jego nazwy). Klucz musi być unikalny. Cięższe obliczenia warto opakować w `@st.cache_data` albo funkcję w `src/analysis/`.
+
+## Wiarygodność wyników
+
+- **Ostrzeżenia MF-DFA** (`reliability_warnings` w `src/analysis/mfdfa.py`): szereg krótszy niż 1000 próbek, zakres dopasowania węższy niż jedna dekada (s_max/s_min < 10), mniej niż 10 skal w dopasowaniu. Progi są orientacyjne.
+- **Test Shuffling:** domyślnie 100 surogatów (do 1000), wybór seeda, empiryczna p-wartość dla Δα: `(1 + k) / (1 + n)`, gdzie k to liczba surogatów z Δα ≥ Δα oryginału. Najmniejsze osiągalne p to 1/(n+1).
+- **„Pobierz”** zawsze odpytuje API; dane z pliku są zapamiętywane tylko do czasu jego nadpisania.
 
 ## Nazewnictwo
 
@@ -111,13 +127,14 @@ finance_analysis/
 ├── src/
 │   ├── paths.py               # Ścieżki katalogów projektu
 │   ├── naming.py              # Konwencja nazw plików wynikowych
-│   ├── data/                  # Pobieranie danych (alpha_vantage.py)
-│   ├── processing/            # Konwersja JSON -> Parquet (json_to_parquet.py)
+│   ├── data/                  # Rejestr źródeł (source_registry.py), archiwum i bezpiecznik (store.py),
+│   │   │                      # pobieranie z wiersza poleceń (download.py)
+│   │   └── sources/           # Źródła danych wykrywane automatycznie (yahoo_finance.py, alpha_vantage.py)
 │   ├── analysis/              # mfdfa.py, rolling.py, shuffling.py, synthetic.py (fGn/fBm), cache.py
 │   ├── visualization/         # figures_mfdfa.py, figures_rolling.py, figures_shuffling.py,
 │   │   │                      # rejestr paneli (panel_registry.py), układ i eksport (compose.py)
 │   │   └── panels/            # Panele wykresów wykrywane automatycznie
-│   └── ui/                    # Zakładki (tab_*.py), panel boczny (sidebar.py), menu wykresów
+│   └── ui/                    # Zakładki (tab_*.py), panel boczny (sidebar.py, data_source.py), menu wykresów
 │                              # (panel_board.py), ustawienia użytkownika (user_settings.py)
 └── tests/                     # Testy automatyczne (pytest), test_<moduł>.py
 ```

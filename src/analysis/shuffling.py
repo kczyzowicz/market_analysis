@@ -18,6 +18,30 @@ class ShufflingTestResult:
     delta_alpha_mean: float
     delta_alpha_std: float
     asymmetry_mean: float
+    n_surrogates: int = 0
+    seed: int | None = None
+    # Δα każdego surogatu: rozkład zerowy dla testu "czy multifraktalność wynika z korelacji"
+    delta_alpha_surrogates: np.ndarray | None = None
+
+    @property
+    def delta_alpha_p_value(self) -> float:
+        """Empiryczne p: odsetek surogatów z Δα ≥ Δα oryginału, z poprawką (1 + k) / (1 + n).
+
+        Małe p (np. < 0.05) oznacza, że szerokość spektrum oryginału jest istotnie większa niż
+        po zniszczeniu korelacji czasowych. Najmniejsze osiągalne p to 1 / (n + 1),
+        więc przy 100 surogatach p nie spadnie poniżej ≈ 0.0099.
+        """
+        surr = self.delta_alpha_surrogates
+        if surr is None or not np.isfinite(self.original.delta_alpha):
+            return float("nan")
+        surr = surr[np.isfinite(surr)]
+        if len(surr) == 0:
+            return float("nan")
+        k = int(np.sum(surr >= self.original.delta_alpha))
+        return (1 + k) / (1 + len(surr))
+
+
+MIN_RECOMMENDED_SURROGATES = 100
 
 
 def run_shuffling_test(
@@ -67,4 +91,7 @@ def run_shuffling_test(
         delta_alpha_mean=float(np.nanmean(delta_alpha_list)) if has_spectrum else np.nan,
         delta_alpha_std=float(np.nanstd(delta_alpha_list)) if has_spectrum else np.nan,
         asymmetry_mean=float(np.nanmean(asymmetry_list)) if has_spectrum else np.nan,
+        n_surrogates=n_surrogates,
+        seed=seed,
+        delta_alpha_surrogates=np.asarray(delta_alpha_list, dtype=np.float64) if has_spectrum else None,
     )
