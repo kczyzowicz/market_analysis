@@ -2,10 +2,18 @@ import numpy as np
 import pandas as pd
 import streamlit as st
 
-from src.analysis.MFDFA import run_mfdfa
-from src.ui.components import section_header, show_plot_with_download
+from src.analysis.mfdfa import MFDFAResult, reliability_warnings, run_mfdfa
+from src.naming import date_bounds, file_stem
+from src.ui.components import section_header
+from src.ui.panel_board import render_panel_board
 from src.ui.sidebar import AppContext
-from src.visualization.get_figure import plot_mfdfa_summary
+from src.visualization.panel_registry import MFDFAPanelData
+
+
+@st.cache_data(show_spinner=False)
+def _cached_mfdfa(values: np.ndarray, **mfdfa_kwargs) -> MFDFAResult:
+    """Cache wyniku: zmiana wyboru/układu wykresów nie przelicza MF-DFA od nowa."""
+    return run_mfdfa(values, **mfdfa_kwargs)
 
 
 def render_mfdfa_tab(ctx: AppContext) -> None:
@@ -17,12 +25,7 @@ def render_mfdfa_tab(ctx: AppContext) -> None:
 
     try:
         with st.spinner("Obliczanie MF-DFA…"):
-            res = run_mfdfa(
-                ctx.series.values,
-                q_values=ctx.q_values,
-                deg=ctx.deg,
-                num_scales=ctx.num_scales,
-            )
+            res = _cached_mfdfa(ctx.series.values, **ctx.mfdfa_kwargs)
     except ValueError as e:
         st.warning(f"Nie można policzyć MF-DFA dla obecnych parametrów: {e}")
         return
@@ -50,8 +53,24 @@ def render_mfdfa_tab(ctx: AppContext) -> None:
         help="Średnia jakość dopasowania regresji log-log po wszystkich q",
     )
 
-    fig = plot_mfdfa_summary(res, instrument=ctx.instrument_name)
-    show_plot_with_download(fig, filename=f"{ctx.instrument_name}_mfdfa.png", key="dl_mfdfa")
+    for msg in reliability_warnings(res, int(np.isfinite(ctx.series.values).sum())):
+        st.warning(msg, icon=":material/warning:")
+
+    n_fit = int(np.sum(res.fit_mask))
+    st.caption(
+        f"Dopasowanie h(q): s od **{res.fit_s_min:g}** do **{res.fit_s_max:g}** · "
+        f"skal w dopasowaniu: **{n_fit}** z {len(res.scales)}"
+    )
+
+    render_panel_board(
+        "mfdfa",
+        MFDFAPanelData(result=res, instrument=ctx.instrument_name, series=ctx.series),
+        file_stem=file_stem(
+            ctx.instrument_name, "mfdfa", *date_bounds(ctx.series.index),
+            deg=ctx.deg, fit=(res.fit_s_min, res.fit_s_max),
+        ),
+        default_title=f"Analiza MF-DFA: {ctx.instrument_name}",
+    )
 
     with st.expander("Tabela wyników dla poszczególnych q", icon=":material/table:"):
         st.dataframe(

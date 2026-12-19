@@ -1,7 +1,8 @@
+"""Pełna analiza MF-DFA jednego szeregu: skale, F_q(s), h(q), tau(q), spektrum f(alpha)."""
+
 from dataclasses import dataclass
+
 import numpy as np
-from typing import Callable
-import pandas as pd
 
 
 @dataclass
@@ -18,6 +19,21 @@ class MFDFAResult:
     f_alpha: np.ndarray         # Spektrum multifraktalne f(alpha)
     delta_alpha: float          # Szerokość spektrum
     asymmetry: float            # Asymetria spektrum A_alpha w zakresie [-1, 1]
+    # Zakres skal użyty w regresji log-log (domyślnie wszystkie policzone skale)
+    fit_s_min: float = float("nan")
+    fit_s_max: float = float("nan")
+
+    @property
+    def fit_mask(self) -> np.ndarray:
+        """Maska skal, które weszły do dopasowania h(q)."""
+        lo = self.fit_s_min if np.isfinite(self.fit_s_min) else -np.inf
+        hi = self.fit_s_max if np.isfinite(self.fit_s_max) else np.inf
+        return (self.scales >= lo) & (self.scales <= hi)
+
+
+def make_scales(s_min: int, s_max: int, num_scales: int) -> np.ndarray:
+    """Skale rozłożone logarytmicznie od s_min do s_max (unikalne liczby całkowite)."""
+    return np.unique(np.logspace(np.log10(s_min), np.log10(s_max), num=num_scales).astype(int))
 
 
 def run_mfdfa(
@@ -27,9 +43,15 @@ def run_mfdfa(
     num_scales: int = 50,
     s_min: int | None = None,
     s_max: int | None = None,
+    fit_s_min: int | None = None,
+    fit_s_max: int | None = None,
 ) -> MFDFAResult:
     """
     Przeprowadza pełną analizę MF-DFA dla jednowymiarowego szeregu czasowego.
+
+    ``s_min``/``s_max`` określają zakres skal, dla których liczone jest F_q(s).
+    ``fit_s_min``/``fit_s_max`` zawężają zakres skal użyty w regresji log-log
+    (h(q) i dalsze wielkości); domyślnie dopasowanie obejmuje wszystkie skale.
     """
     data = np.asarray(data, dtype=np.float64)
     data = data[np.isfinite(data)]
@@ -49,9 +71,7 @@ def run_mfdfa(
     if min_scale >= max_scale:
         raise ValueError(f"Nieprawidłowy zakres skal: s_min={min_scale}, s_max={max_scale} dla N={N}")
 
-    scales = np.unique(
-        np.logspace(np.log10(min_scale), np.log10(max_scale), num=num_scales).astype(int)
-    )
+    scales = make_scales(min_scale, max_scale, num_scales)
 
     # Krok 3 i 4: Detrending (QR) i funkcja fluktuacji F_q(s)
     fluctuations = np.zeros((len(q_arr), len(scales)), dtype=np.float64)
@@ -93,16 +113,26 @@ def run_mfdfa(
         if np.any(zero_q_mask):
             fluctuations[zero_q_mask, idx] = np.exp(0.5 * np.mean(np.log(valid_var)))
 
-    # Krok 5: Wyznaczenie h(q) oraz R^2 z regresji log-log
+    # Krok 5: Wyznaczenie h(q) oraz R^2 z regresji log-log (tylko skale z zakresu dopasowania)
     log_s = np.log10(scales)
+    fit_lo = float(scales[0]) if fit_s_min is None else float(fit_s_min)
+    fit_hi = float(scales[-1]) if fit_s_max is None else float(fit_s_max)
+    if fit_lo >= fit_hi:
+        raise ValueError(f"Nieprawidłowy zakres dopasowania: od {fit_lo:g} do {fit_hi:g}")
+    in_fit = (scales >= fit_lo) & (scales <= fit_hi)
+    if np.sum(in_fit) < 3:
+        raise ValueError(
+            f"Za mało skal w zakresie dopasowania [{fit_lo:g}, {fit_hi:g}] "
+            f"({int(np.sum(in_fit))}, potrzeba co najmniej 3). Poszerz zakres lub zwiększ liczbę skal."
+        )
     hq = np.zeros(len(q_arr))
     hq_err = np.zeros(len(q_arr))
     r2 = np.zeros(len(q_arr))
     intercepts = np.zeros(len(q_arr))
 
     for i in range(len(q_arr)):
-        valid = np.isfinite(fluctuations[i]) & (fluctuations[i] > 0)
-        if np.sum(valid) < 2:
+        valid = in_fit & np.isfinite(fluctuations[i]) & (fluctuations[i] > 0)
+        if np.sum(valid) < 3:
             hq[i], hq_err[i], r2[i], intercepts[i] = np.nan, np.nan, np.nan, np.nan
             continue
 
@@ -159,123 +189,38 @@ def run_mfdfa(
         f_alpha=f_alpha,
         delta_alpha=delta_alpha,
         asymmetry=float(asymmetry),
+        fit_s_min=fit_lo,
+        fit_s_max=fit_hi,
     )
 
 
+# Progi wiarygodności (orientacyjne; wartości z literatury MF-DFA bywają ostrzejsze)
+MIN_SERIES_LENGTH = 1000   # krótszy szereg: h(q) i Δα mają duży rozrzut
+MIN_FIT_DECADES = 1.0      # zakres dopasowania co najmniej s_max/s_min = 10
+MIN_FIT_POINTS = 10        # liczba skal w regresji log-log
 
 
-
-
-def run_rolling_mfdfa(
-    data_series: pd.Series,
-    window_size: int,
-    step_size: int = 1,
-    deg: int = 1,
-    q_values: np.ndarray | list[float] = (2.0,),
-    num_scales: int = 30,
-    progress_callback: Callable[[float], None] | None = None,
-) -> pd.DataFrame:
-    """
-    Wykonuje analizę (MF-)DFA w oknie przesuwnym.
-    Zwraca DataFrame z kolumnami 'hurst' (h(2)) oraz 'delta_alpha' (jeśli len(q) > 1).
-    """
-    clean_series = data_series.dropna()
-    values = clean_series.values
-    index = clean_series.index
-    N = len(values)
-
-    if N < window_size:
-        raise ValueError(f"Za mało danych ({N}) dla okna o rozmiarze {window_size}.")
-
-    q_arr = np.asarray(q_values, dtype=np.float64)
-    if 2.0 not in q_arr:
-        q_arr = np.sort(np.append(q_arr, 2.0))
-    idx_q2 = int(np.where(np.isclose(q_arr, 2.0))[0][0])
-
-    starts = range(0, N - window_size + 1, step_size)
-    total_steps = len(starts)
-    results = []
-
-    for step_idx, i in enumerate(starts):
-        window_data = values[i : i + window_size]
-        end_date = index[i + window_size - 1]
-
-        try:
-            res = run_mfdfa(window_data, q_values=q_arr, deg=deg, num_scales=num_scales)
-            row = {"date": end_date, "hurst": float(res.hq[idx_q2])}
-            if len(q_arr) > 1:
-                row["delta_alpha"] = res.delta_alpha
-            results.append(row)
-        except ValueError:
-            continue
-
-        if progress_callback:
-            progress_callback((step_idx + 1) / total_steps)
-
-    return pd.DataFrame(results).set_index("date")
-
-
-
-
-
-
-@dataclass
-class ShufflingTestResult:
-    original: MFDFAResult
-    hq_mean: np.ndarray
-    hq_std: np.ndarray
-    alpha_mean: np.ndarray
-    f_alpha_mean: np.ndarray
-    delta_alpha_mean: float
-    delta_alpha_std: float
-    asymmetry_mean: float
-
-
-def run_shuffling_test(
-    data: np.ndarray,
-    n_surrogates: int = 20,
-    seed: int = 42,
-    progress_callback: Callable[[float], None] | None = None,
-    **mfdfa_kwargs,
-) -> ShufflingTestResult:
-    """
-    Przeprowadza test surogatowy (losowe tasowanie danych) w celu oddzielenia
-    multifraktalności wynikającej z korelacji czasowych od efektu grubych ogonów.
-    """
-    clean_data = np.asarray(data, dtype=np.float64)
-    clean_data = clean_data[np.isfinite(clean_data)]
-
-    original = run_mfdfa(clean_data, **mfdfa_kwargs)
-    rng = np.random.default_rng(seed)
-
-    hq_list = []
-    alpha_list = []
-    f_alpha_list = []
-    delta_alpha_list = []
-    asymmetry_list = []
-
-    for i in range(n_surrogates):
-        shuffled = rng.permutation(clean_data)
-        res = run_mfdfa(shuffled, **mfdfa_kwargs)
-
-        hq_list.append(res.hq)
-        alpha_list.append(res.alpha)
-        f_alpha_list.append(res.f_alpha)
-        delta_alpha_list.append(res.delta_alpha)
-        asymmetry_list.append(res.asymmetry)
-
-        if progress_callback:
-            progress_callback((i + 1) / n_surrogates)
-
-    has_spectrum = len(original.q_values) >= 2
-
-    return ShufflingTestResult(
-        original=original,
-        hq_mean=np.nanmean(hq_list, axis=0),
-        hq_std=np.nanstd(hq_list, axis=0),
-        alpha_mean=np.nanmean(alpha_list, axis=0) if has_spectrum else np.full_like(original.q_values, np.nan),
-        f_alpha_mean=np.nanmean(f_alpha_list, axis=0) if has_spectrum else np.full_like(original.q_values, np.nan),
-        delta_alpha_mean=float(np.nanmean(delta_alpha_list)) if has_spectrum else np.nan,
-        delta_alpha_std=float(np.nanstd(delta_alpha_list)) if has_spectrum else np.nan,
-        asymmetry_mean=float(np.nanmean(asymmetry_list)) if has_spectrum else np.nan,
-    )
+def reliability_warnings(result: MFDFAResult, n: int) -> list[str]:
+    """Ostrzeżenia o warunkach, w których wynik MF-DFA jest mało wiarygodny (pusta lista = OK)."""
+    warnings = []
+    if n < MIN_SERIES_LENGTH:
+        warnings.append(
+            f"Szereg ma tylko {n} próbek (zalecane co najmniej {MIN_SERIES_LENGTH}). "
+            "h(q), a zwłaszcza Δα, mogą mieć duży rozrzut. Wydłuż zakres dat lub pobierz pełną historię."
+        )
+    fit = result.fit_mask
+    fit_scales = result.scales[fit]
+    if len(fit_scales) >= 2:
+        decades = float(np.log10(fit_scales[-1] / fit_scales[0]))
+        if decades < MIN_FIT_DECADES:
+            warnings.append(
+                f"Zakres dopasowania jest wąski: s od {fit_scales[0]} do {fit_scales[-1]} "
+                f"({decades:.2f} dekady, zalecane co najmniej {MIN_FIT_DECADES:g}). "
+                "Nachylenie log-log jest wtedy słabo określone."
+            )
+    if int(np.sum(fit)) < MIN_FIT_POINTS:
+        warnings.append(
+            f"W dopasowaniu jest tylko {int(np.sum(fit))} skal (zalecane co najmniej {MIN_FIT_POINTS}). "
+            "Zwiększ liczbę skal albo poszerz zakres."
+        )
+    return warnings

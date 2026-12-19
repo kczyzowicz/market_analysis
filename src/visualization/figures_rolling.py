@@ -1,10 +1,9 @@
+"""Figury zakładki Rolling DFA: cena z kroczącym h(2) oraz histogram h(2)."""
+
 import matplotlib.dates as mdates
 import matplotlib.pyplot as plt
-from matplotlib.figure import Figure
-import numpy as np
 import pandas as pd
-from src.analysis.MFDFA import MFDFAResult, ShufflingTestResult
-
+from matplotlib.figure import Figure
 
 
 def plot_rolling_dfa(
@@ -111,85 +110,6 @@ def plot_alpha_histogram(
     ax.set_xlabel(r"Wartość wykładnika $h(2)$", fontsize=11)
     ax.set_ylabel("Gęstość prawdopodobieństwa", fontsize=11)
     ax.legend(frameon=True, loc="upper right")
-
-    fig.tight_layout()
-    return fig
-
-
-def plot_mfdfa_summary(result: MFDFAResult, instrument: str) -> Figure:
-    """Generuje 4-panelowy wykres diagnostyczny dla pełnej analizy MF-DFA."""
-    plt.style.use("seaborn-v0_8-whitegrid")
-    fig, axes = plt.subplots(2, 2, figsize=(13, 9))
-    fig.suptitle(f"Analiza MF-DFA: {instrument} ($\\Delta\\alpha = {result.delta_alpha:.3f}$)", fontsize=14, fontweight="bold")
-
-    # 1. F_q(s) vs s (wybrane rzędy q)
-    ax = axes[0, 0]
-    step_q = max(1, len(result.q_values) // 5)
-    for i in range(0, len(result.q_values), step_q):
-        q = result.q_values[i]
-        ax.loglog(result.scales, result.fluctuations[i], "o-", markersize=3, label=f"q={q:.1f}")
-    ax.set_title("Funkcje fluktuacji $F_q(s)$")
-    ax.set_xlabel("Skala $s$ (log)")
-    ax.set_ylabel("$F_q(s)$ (log)")
-    ax.legend(fontsize=8)
-
-    # 2. h(q) vs q
-    ax = axes[0, 1]
-    ax.errorbar(result.q_values, result.hq, yerr=result.hq_err, fmt="o-", color="#2980b9", capsize=3)
-    ax.axhline(0.5, color="#e74c3c", linestyle="--", alpha=0.7)
-    ax.set_title("Uogólniony wykładnik Hursta $h(q)$")
-    ax.set_xlabel("$q$")
-    ax.set_ylabel("$h(q)$")
-
-    # 3. tau(q) vs q
-    ax = axes[1, 0]
-    ax.plot(result.q_values, result.tau, "o-", color="#27ae60")
-    ax.set_title(r"Wykładnik masowy $\tau(q)$")
-    ax.set_xlabel("$q$")
-    ax.set_ylabel(r"$\tau(q)$")
-
-    # 4. Spektrum multifraktalne f(alpha)
-    ax = axes[1, 1]
-    ax.plot(result.alpha, result.f_alpha, "o-", color="#8e44ad")
-    ax.set_title(r"Spektrum multifraktalne $f(\alpha)$")
-    ax.set_xlabel(r"$\alpha$")
-    ax.set_ylabel(r"$f(\alpha)$")
-
-    fig.tight_layout()
-    return fig
-
-
-
-
-
-
-def plot_shuffling_comparison(shuff: ShufflingTestResult, instrument: str) -> Figure:
-    """Generuje wykres porównawczy h(q) oraz f(alpha) dla oryginału i surogatów."""
-    plt.style.use("seaborn-v0_8-whitegrid")
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(13, 5))
-    fig.suptitle(f"Test surogatowy (Shuffling): {instrument}", fontsize=14, fontweight="bold")
-
-    ax1.plot(shuff.original.q_values, shuff.original.hq, "o-", color="#2980b9", label="Oryginał")
-    ax1.plot(shuff.original.q_values, shuff.hq_mean, "s--", color="#e67e22", label="Shuffled (średnia)")
-    ax1.fill_between(
-        shuff.original.q_values,
-        shuff.hq_mean - 2 * shuff.hq_std,
-        shuff.hq_mean + 2 * shuff.hq_std,
-        color="#e67e22",
-        alpha=0.2,
-        label=r"$\pm 2\sigma$",
-    )
-    ax1.set_title("Porównanie $h(q)$")
-    ax1.set_xlabel("$q$")
-    ax1.set_ylabel("$h(q)$")
-    ax1.legend()
-
-    ax2.plot(shuff.original.alpha, shuff.original.f_alpha, "o-", color="#2980b9", label="Oryginał")
-    ax2.plot(shuff.alpha_mean, shuff.f_alpha_mean, "s--", color="#e67e22", label="Shuffled (średnia)")
-    ax2.set_title(r"Porównanie spektrum $f(\alpha)$")
-    ax2.set_xlabel(r"$\alpha$")
-    ax2.set_ylabel(r"$f(\alpha)$")
-    ax2.legend()
 
     fig.tight_layout()
     return fig

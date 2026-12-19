@@ -1,5 +1,6 @@
 import streamlit as st
 
+from src.ui.user_settings import apply_uploaded_settings, render_settings_box, render_settings_download
 from src.ui.sidebar import render_sidebar
 from src.ui.tab_mfdfa import render_mfdfa_tab
 from src.ui.tab_rolling import render_rolling_tab
@@ -13,6 +14,10 @@ st.set_page_config(
 )
 st.title("Analiza multifraktalna (MF-DFA) danych rynkowych")
 
+# Wczytanie ustawień z pliku musi nastąpić przed utworzeniem widżetów
+apply_uploaded_settings()
+settings_slot = render_settings_box()
+
 ctx = render_sidebar()
 
 if len(ctx.series) > 0:
@@ -24,6 +29,7 @@ if len(ctx.series) > 0:
     )
 else:
     st.error("Brak danych w wybranym zakresie. Zmień zakres dat w panelu bocznym.")
+    render_settings_download(settings_slot)
     st.stop()
 
 tab1, tab2, tab3 = st.tabs([
@@ -40,3 +46,5 @@ with tab2:
 
 with tab3:
     render_shuffling_tab(ctx)
+
+render_settings_download(settings_slot)

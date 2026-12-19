@@ -50,6 +50,16 @@ def synced_slider(
     return st.session_state[sld_key]
 
 
+def clamp_state(key: str, lo: int | float, hi: int | float, default: int | float) -> None:
+    """Przycina wartość pola w session_state do bieżących granic.
+
+    Potrzebne, gdy granice zależą od danych (N, okno, deg) albo wartość pochodzi z wczytanych
+    ustawień — Streamlit zgłasza błąd, gdy wartość widżetu wychodzi poza min/max.
+    """
+    val = st.session_state.get(key, default)
+    st.session_state[key] = type(default)(max(lo, min(hi, val)))
+
+
 def section_header(title: str, description: str) -> None:
     """Spójny nagłówek zakładki: tytuł i krótki opis."""
     st.subheader(title)

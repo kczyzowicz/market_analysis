@@ -1,11 +1,59 @@
 import streamlit as st
 
-from src.analysis.storage import get_or_compute_rolling_mfdfa
-from src.ui.components import section_header, show_plot_with_download, synced_slider
+from src.analysis.cache import get_or_compute_rolling_mfdfa
+from src.ui.components import clamp_state, section_header, show_plot_with_download, synced_slider
+from src.analysis.mfdfa import make_scales
+from src.naming import date_bounds, file_stem
 from src.ui.sidebar import AppContext
-from src.visualization.get_figure import plot_alpha_histogram, plot_rolling_dfa
+from src.visualization.figures_rolling import plot_alpha_histogram, plot_rolling_dfa
 
 _STATE_KEY = "rolling_result"
+_MIN_UNIQUE_SCALES = 8
+
+
+def _render_window_scales(window_size: int, deg: int) -> dict:
+    """Liczba i zakres skal w pojedynczym oknie. Zwraca parametry dla Rolling DFA."""
+    auto_lo, auto_hi = max(deg + 2, 10), window_size // 4
+    lo_bound, hi_bound = deg + 2, max(deg + 3, window_size // 2)
+
+    c_n, c_lo, c_hi = st.columns(3, gap="large")
+    num_scales = int(synced_slider(
+        "Liczba skal w oknie", 5, 60, 30, step=1, key="roll_num_scales", container=c_n,
+        help="Skale są liczbami całkowitymi, więc przy małym oknie wiele z nich się powtarza",
+    ))
+    custom = c_lo.checkbox("Własny zakres skal w oknie", key="roll_scale_custom",
+                           help=f"Domyślnie od {auto_lo} do okno/4 = {auto_hi}")
+    if custom:
+        clamp_state("roll_s_min", lo_bound, hi_bound - 1, auto_lo)
+        clamp_state("roll_s_max", lo_bound + 1, hi_bound, auto_hi)
+        s_min = int(c_lo.number_input("s_min w oknie", min_value=lo_bound, max_value=hi_bound - 1, step=1,
+                                      key="roll_s_min"))
+        s_max = int(c_hi.number_input("s_max w oknie", min_value=lo_bound + 1, max_value=hi_bound, step=1,
+                                      key="roll_s_max"))
+    else:
+        s_min, s_max = auto_lo, auto_hi
+
+    if s_min >= s_max:
+        c_hi.error(f"Nieprawidłowy zakres skal: od {s_min} do {s_max}. Zwiększ okno albo zmień zakres.")
+        n_unique = 0
+    else:
+        n_unique = len(make_scales(s_min, s_max, num_scales))
+        c_hi.caption(f"Skale od {s_min} do {s_max} · unikalnych: **{n_unique}**")
+    if 0 < n_unique < _MIN_UNIQUE_SCALES:
+        st.warning(
+            f"Tylko {n_unique} unikalnych skal w oknie: h(2) będzie niestabilne. "
+            "Zwiększ okno albo poszerz zakres skal.", icon=":material/warning:",
+        )
+    return {"num_scales": num_scales, "s_min": s_min if custom else None,
+            "s_max": s_max if custom else None, "n_unique": n_unique,
+            "range": (s_min, s_max)}
+
+
+def _scales_caption(scales: dict | None) -> str:
+    if not scales:
+        return ""
+    lo, hi = scales["range"]
+    return f" · skale {lo}–{hi} ({scales['n_unique']} unikalnych)"
 
 
 def render_rolling_tab(ctx: AppContext) -> None:
@@ -33,6 +81,7 @@ def render_rolling_tab(ctx: AppContext) -> None:
         step_size = int(
             synced_slider("Krok przesunięcia", 1, 50, 5, step=1, key="step", container=col_s)
         )
+        roll_scales = _render_window_scales(window_size, ctx.deg)
 
         col_btn, col_f = st.columns([1, 3], vertical_alignment="center")
         run = col_btn.button("Uruchom Rolling DFA", type="primary", icon=":material/play_arrow:")
@@ -51,6 +100,9 @@ def render_rolling_tab(ctx: AppContext) -> None:
                 step_size=step_size,
                 deg=ctx.deg,
                 q_values=[2.0],
+                num_scales=roll_scales["num_scales"],
+                s_min=roll_scales["s_min"],
+                s_max=roll_scales["s_max"],
                 force_recompute=force_recompute,
                 progress_callback=progress_bar.progress,
             )
@@ -71,6 +123,8 @@ def render_rolling_tab(ctx: AppContext) -> None:
             "window": window_size,
             "step": step_size,
             "deg": ctx.deg,
+            "scales": roll_scales,
+            "dates": date_bounds(ctx.series.index),
         }
 
     result = st.session_state.get(_STATE_KEY)
@@ -81,7 +135,11 @@ def render_rolling_tab(ctx: AppContext) -> None:
     st.caption(
         f"Wynik dla: **{result['instrument']}** · okno = {result['window']} · "
         f"krok = {result['step']} · deg = {result['deg']} · punktów: {len(result['df'])}"
+        + _scales_caption(result.get("scales"))
     )
+
+    stem_params = dict(win=result["window"], step=result["step"], deg=result["deg"])
+    dates = result.get("dates", (None, None))
 
     fig_roll = plot_rolling_dfa(
         price_series=result["price"],
@@ -93,7 +151,7 @@ def render_rolling_tab(ctx: AppContext) -> None:
     )
     show_plot_with_download(
         fig_roll,
-        filename=f"{result['instrument']}_rolling_w{result['window']}.png",
+        filename=file_stem(result["instrument"], "rolling", *dates, **stem_params) + ".png",
         key="dl_roll",
     )
 
@@ -106,6 +164,6 @@ def render_rolling_tab(ctx: AppContext) -> None:
     )
     show_plot_with_download(
         fig_hist,
-        filename=f"{result['instrument']}_hist_w{result['window']}.png",
+        filename=file_stem(result["instrument"], "rolling-hist", *dates, **stem_params) + ".png",
         key="dl_hist",
     )
